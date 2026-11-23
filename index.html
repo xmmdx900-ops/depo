@@ -182,6 +182,14 @@
 
     #app-root .wh-batch-details { display: block; font-size: 11px; color: var(--ink-soft); margin-top: 4px; font-weight: normal; }
 
+    /* قائمة الوجبات (الاكسباير) في لوحة الجرد */
+    #app-root .wh-batch-list { margin: 6px 0 0; padding: 0; list-style: none; font-weight: normal; font-size: 12.5px; color: var(--ink); }
+    #app-root .wh-batch-list li { padding: 2px 0; display: flex; align-items: baseline; gap: 6px; }
+    #app-root .wh-batch-list li::before { content: "•"; color: var(--amber-dark); font-weight: 700; }
+    #app-root .wh-batch-list li b { font-size: 13.5px; color: var(--steel-dark); }
+    #app-root .wh-batch-list li .exp { color: var(--amber-dark); font-weight: 700; }
+    #app-root .wh-batch-list li .exp.none { color: var(--ink-soft); font-weight: 600; }
+
     #app-root .wh-icon-btn {
       border: none; background: transparent; cursor: pointer; color: var(--ink-soft); font-size: 15px; padding: 4px 6px; border-radius: 6px;
     }
@@ -316,7 +324,7 @@
     <div id="view-dash" class="wh-view active">
       <div class="wh-expiry-alert-panel" id="expiryAlertPanel">
         <div class="wh-expiry-head">
-          <span>⚠️ تنبيه: المواد الأولية التالية متبقٍّ على انتهاء صلاحيتها شهر واحد أو أقل!</span>
+          <span>⚠️ تنبيه: المواد الأولية التالية متبقٍّ على انتهاء صلاحيتها شهر واحد أو أقل!</span>
         </div>
         <ul class="wh-alert-list" id="expiryAlertList"></ul>
       </div>
@@ -689,7 +697,9 @@
    ['وحدة التقرير: الكل معاً','Report unit: all both','یەکەی ڕاپۆرت: هەمووی پێکەوە'],
    ['وحدة التقرير','Report unit','یەکەی ڕاپۆرت'],
    ['الاثنتان معاً','Both','هەردووکیان'],
-   ['تم حفظ وحدة التقرير لهذه المادة','Report unit saved for this material','یەکەی ڕاپۆرت بۆ ئەم مادەیە پاشەکەوت کرا']
+   ['تم حفظ وحدة التقرير لهذه المادة','Report unit saved for this material','یەکەی ڕاپۆرت بۆ ئەم مادەیە پاشەکەوت کرا'],
+   ['اكسباير','Expiry','بەسەرچوون'],
+   ['بدون','None','بێ']
   ].forEach(r => { I18N[NORM(r[0])] = [r[1], r[2]]; });
 
   let lang = 'ar';
@@ -1135,6 +1145,12 @@
     return key + ':' + (key === 'qty' ? 'desc' : 'asc');
   }
 
+  // يحوّل تاريخ الاكسباير 2026-01-01 إلى 2026/1/1 للعرض
+  function fmtExp(s) {
+    const p = String(s).split('-');
+    return p.length === 3 ? `${p[0]}/${Number(p[1])}/${Number(p[2])}` : s;
+  }
+
   function renderDash(){
     const search = ($('#dashSearch').value||'').trim().toLowerCase();
     $('#statMatCount').textContent = materials.length;
@@ -1168,7 +1184,12 @@
         lowItemsHtml += `<li class="wh-alert-item">🔴 <strong>(${escapeHtml(m.code)}) ${escapeHtml(m.name)}</strong> ${tl('(المتبقي: {0} / الحد: {1})', fmtNum(b.balance), m.minStock)}</li>`;
       }
 
-      const batchKeys = Object.keys(b.batches);
+      // ترتيب الوجبات: الأقرب انتهاءً أولاً، و"بدون اكسباير" في الأخير
+      const batchKeys = Object.keys(b.batches).sort((x, y) => {
+        if (x === 'بدون اكسباير') return 1;
+        if (y === 'بدون اكسباير') return -1;
+        return x.localeCompare(y);
+      });
       batchKeys.forEach(exp => {
         if (exp && exp !== 'بدون اكسباير' && b.batches[exp] > 0) {
           const expDate = new Date(exp);
@@ -1185,9 +1206,15 @@
         }
       });
 
-      const batchStr = batchKeys.length > 0 
-        ? `<span class="wh-batch-details">${tl('الوجبات:')} ${batchKeys.map(k => `[${tl(k)}:${fmtNum(b.batches[k])}]`).join(' ')}</span>`
-        : `<span class="wh-batch-details" style="color:var(--dmg)">${tl('لا توجد وجبات نشطة')}</span>`;
+      const unitTxt = escapeHtml(tl(m.unit || 'قطعة'));
+      // تظهر القائمة فقط للمواد التي لها وجبة بتاريخ اكسباير؛ غير ذلك لا يظهر شيء إضافي
+      const hasExpiryBatch = batchKeys.some(k => k !== 'بدون اكسباير');
+      const batchStr = hasExpiryBatch
+        ? `<ul class="wh-batch-list">${batchKeys.map(k => {
+            const noExp = (k === 'بدون اكسباير');
+            return `<li><b>${fmtNum(b.batches[k])}</b> <span>${unitTxt}</span> <span class="exp${noExp ? ' none' : ''}">${noExp ? tl('بدون') : tl('اكسباير') + ' ' + escapeHtml(fmtExp(k))}</span></li>`;
+          }).join('')}</ul>`
+        : '';
 
       return `<tr>
         <td class="en" style="font-weight:bold; color:var(--steel);">${escapeHtml(m.code)}</td>
@@ -1301,7 +1328,15 @@
       </tbody>
     </table>`;
 
-    $$('[data-del-tx]').forEach(btn => {       btn.onclick = () => {         if(!confirm(tl('حذف هذا الوصل بالكامل؟'))) return;         transactions = transactions.filter(x => String(x.id) !== String(btn.dataset.delTx));         saveData('transactions', transactions);         renderAll();         showToast(tl('تم الحذف بنجاح'));       };     });
+    $$('[data-del-tx]').forEach(btn => {
+      btn.onclick = () => {
+        if(!confirm(tl('حذف هذا الوصل بالكامل؟'))) return;
+        transactions = transactions.filter(x => String(x.id) !== String(btn.dataset.delTx));
+        saveData('transactions', transactions);
+        renderAll();
+        showToast(tl('تم الحذف بنجاح'));
+      };
+    });
 
     $$('[data-edit-tx]').forEach(btn => {
       btn.onclick = () => {
@@ -1311,8 +1346,7 @@
       };
     });
 
-    $$
-('[data-print-tx]').forEach(btn => {
+    $$('[data-print-tx]').forEach(btn => {
       btn.onclick = () => {
         const tx = transactions.find(x => String(x.id) === String(btn.dataset.printTx));
         if(!tx) return;
@@ -1472,11 +1506,21 @@
       };
     });
 
-    $$('[data-del-mat]').forEach(btn => {       btn.onclick = () => {         if(!confirm(tl('حذف المادة الأولية؟'))) return;         materials = materials.filter(x => x.id !== btn.dataset.delMat);         saveData('materials', materials);         renderAll();         showToast(tl('تم الحذف'));       };     });   }    $$
-('.wh-tab').forEach(tab => {
+    $$('[data-del-mat]').forEach(btn => {
+      btn.onclick = () => {
+        if(!confirm(tl('حذف المادة الأولية؟'))) return;
+        materials = materials.filter(x => x.id !== btn.dataset.delMat);
+        saveData('materials', materials);
+        renderAll();
+        showToast(tl('تم الحذف'));
+      };
+    });
+  }
+
+  $$('.wh-tab').forEach(tab => {
     tab.onclick = () => {
-      $$('.wh-tab').forEach(t => t.classList.remove('active'));$$
-('.wh-view').forEach(v => v.classList.remove('active'));
+      $$('.wh-tab').forEach(t => t.classList.remove('active'));
+      $$('.wh-view').forEach(v => v.classList.remove('active'));
       tab.classList.add('active');
       const viewEl = $('#view-' + tab.dataset.view);
       if(viewEl) viewEl.classList.add('active');
@@ -2182,6 +2226,6 @@
 })();
 </script>
 
-<div dir="rtl" style="text-align:center;font-size:11px;color:#999;padding:8px;">الإصدار: <span dir="ltr" style="unicode-bidi:isolate;">v2026-11-18-units2</span></div>
+<div dir="rtl" style="text-align:center;font-size:11px;color:#999;padding:8px;">الإصدار: <span dir="ltr" style="unicode-bidi:isolate;">v2026-11-23-batches2</span></div>
 </body>
 </html>
