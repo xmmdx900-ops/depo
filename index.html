@@ -362,8 +362,10 @@
           <option value="second">وحدة التقرير: الكل ثانوية</option>
           <option value="both">وحدة التقرير: الكل معاً</option>
         </select>
+        <button class="wh-btn-ghost" id="btnToggleGroups" type="button" style="white-space:nowrap;">🙈 إخفاء المجاميع</button>
         <button class="wh-btn-ghost" id="btnExportExcel" type="button" style="white-space:nowrap;">⬇ تصدير التقرير Excel</button>
       </div>
+      <div id="groupSummary" style="margin-bottom:20px;"></div>
       <div id="dashTableWrap"></div>
     </div>
 
@@ -395,6 +397,7 @@
             <option value="مادة جاهزة">مادة جاهزة</option>
           </select>
         </div>
+        <div class="wh-field"><label>المجموعة (لتجميع مواد متشابهة)</label><select class="wh-select" id="matGroup"></select><input class="wh-input" id="matNewGroup" placeholder="اكتب اسم المجموعة الجديدة..." style="display:none; margin-top:6px;"></div>
         <div class="wh-field">
           <label>وحدة القياس</label>
           <select class="wh-select" id="matUnit"></select>
@@ -700,6 +703,21 @@
    ['تم حفظ وحدة التقرير لهذه المادة','Report unit saved for this material','یەکەی ڕاپۆرت بۆ ئەم مادەیە پاشەکەوت کرا'],
    ['اكسباير','Expiry','بەسەرچوون'],
    ['بدون','None','بێ']
+  ].forEach(r => { I18N[NORM(r[0])] = [r[1], r[2]]; });
+
+  [
+   ['المجموعة (لتجميع مواد متشابهة)','Group (to combine similar materials)','گروپ (بۆ کۆکردنەوەی مادەی هاوشێوە)'],
+   ['مثال: زيت نباتي','Example: Vegetable oil','نموونە: زەیتی ڕووەکی'],
+   ['مجموع المجموعات','Group totals','کۆی گروپەکان'],
+   ['المجموعة','Group','گروپ'],
+   ['المواد المشمولة','Included materials','مادە لەخۆگیراوەکان'],
+   ['المجموع','Total','کۆ'],
+   ['وحدات مختلفة','Mixed units','یەکەی جیاواز'],
+   ['بدون مجموعة','No group','بێ گروپ'],
+   ['＋ مجموعة جديدة...','＋ New group...','＋ گروپی نوێ...'],
+   ['اكتب اسم المجموعة الجديدة...','Type the new group name...','ناوی گروپی نوێ بنووسە...'],
+   ['إخفاء المجاميع','Hide group totals','شاردنەوەی کۆی گروپەکان'],
+   ['إظهار المجاميع','Show group totals','پیشاندانی کۆی گروپەکان']
   ].forEach(r => { I18N[NORM(r[0])] = [r[1], r[2]]; });
 
   let lang = 'ar';
@@ -1085,11 +1103,52 @@
     }
   }
 
+  const NEW_GROUP_VALUE = '__newgroup__';
+  function existingGroups() { return Array.from(new Set(materials.map(m => (m.group||'').trim()).filter(Boolean))).sort((a,b) => a.localeCompare(b, 'ar')); }
+  function populateGroups(selected) {
+    const sel = $('#matGroup'); if(!sel) return;
+    const ni = $('#matNewGroup');
+    const cur = selected !== undefined ? selected : sel.value;
+    const groups = existingGroups();
+    sel.innerHTML = `<option value="">${escapeHtml(tl('بدون مجموعة'))}</option>`
+      + groups.map(g => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('')
+      + `<option value="${NEW_GROUP_VALUE}">${escapeHtml(tl('＋ مجموعة جديدة...'))}</option>`;
+    if(cur === NEW_GROUP_VALUE || cur === '' || groups.includes(cur)) sel.value = cur;
+    else sel.value = '';
+    if(ni) { if(selected !== undefined) ni.value = ''; ni.style.display = sel.value === NEW_GROUP_VALUE ? 'block' : 'none'; }
+  }
+  let showGroups = true;
+  try { if(localStorage.getItem(STORAGE_PREFIX + 'showGroups') === '0') showGroups = false; } catch(e){}
+  function updateGroupsBtn() {
+    const b = $('#btnToggleGroups'); if(!b) return;
+    b.textContent = (showGroups ? '🙈 ' : '🧩 ') + tl(showGroups ? 'إخفاء المجاميع' : 'إظهار المجاميع');
+  }
+  function renderGroups(){
+    updateGroupsBtn();
+    const box = $('#groupSummary'); if(!box) return;
+    if(!showGroups){ box.innerHTML = ''; return; }
+    const G = {};
+    materials.forEach(m => {
+      const g = (m.group || '').trim(); if(!g) return;
+      const o = G[g] = G[g] || { qty: 0, units: new Set(), items: [] };
+      const b = computeBalance(m.name).balance;
+      o.qty += b; o.units.add(m.unit || 'قطعة'); o.items.push(`${m.name}: ${fmtNum(b)}`);
+    });
+    const keys = Object.keys(G).sort((a,b) => a.localeCompare(b, 'ar'));
+    if(!keys.length){ box.innerHTML = ''; return; }
+    box.innerHTML = '<p class="wh-section-title">🧩 ' + tl('مجموع المجموعات') + '</p><div style="overflow-x:auto"><table class="wh-table"><thead><tr><th>' + tl('المجموعة') + '</th><th>' + tl('المواد المشمولة') + '</th><th>' + tl('المجموع') + '</th></tr></thead><tbody>'
+      + keys.map(k => { const o = G[k], u = Array.from(o.units);
+          return `<tr><td><b>${escapeHtml(k)}</b></td><td>${o.items.map(escapeHtml).join(' + ')}</td><td style="font-weight:700">${fmtNum(round4(o.qty))} ${u.length === 1 ? escapeHtml(tl(u[0])) : '⚠️ ' + tl('وحدات مختلفة')}</td></tr>`; }).join('')
+      + '</tbody></table></div>';
+  }
+
   function renderAll(){
     updateMonthFilters();
     renderDash();
     renderLog();
     renderMats();
+    renderGroups();
+    populateGroups();
     const globalCodesList = $('#globalCodesList');
     const globalNamesList = $('#globalNamesList');
     if(globalCodesList) {
@@ -1157,7 +1216,7 @@
     $('#statTxCount').textContent = transactions.length;
 
     const catFilter = ($('#dashCategory').value||'');
-    const matchedRaw = materials.filter(m => (!search || (m.code && m.code.toLowerCase().includes(search)) || m.name.toLowerCase().includes(search)) && (!catFilter || m.category === catFilter));
+    const matchedRaw = materials.filter(m => (!search || (m.code && m.code.toLowerCase().includes(search)) || m.name.toLowerCase().includes(search) || (m.group||'').toLowerCase().includes(search)) && (!catFilter || m.category === catFilter));
     const matched = sortMaterials(matchedRaw, dashSort, m => computeBalance(m.name).balance);
     { const ds = $('#dashSort'); if(ds && ds.value !== dashSort) ds.value = dashSort; }
     let lowCount = 0;
@@ -1218,7 +1277,7 @@
 
       return `<tr>
         <td class="en" style="font-weight:bold; color:var(--steel);">${escapeHtml(m.code)}</td>
-        <td>${escapeHtml(m.name)}</td>
+        <td>${escapeHtml(m.name)}${m.group ? `<br><small style="color:var(--amber-dark)">🧩 ${escapeHtml(m.group)}</small>` : ''}</td>
         <td>${escapeHtml(tl(m.category||'—'))}</td>
         <td style="font-weight:700">${fmtNum(b.balance)}${matUnit2(m) ? ` <span style="font-weight:600;color:var(--amber-dark);font-size:12.5px;">(= ${unit2Equiv(m, b.balance)})</span>` : ''} ${batchStr}</td>
         <td>${escapeHtml(tl(m.unit||'قطعة'))}</td>
@@ -1468,7 +1527,7 @@
       <tbody>
         ${shownMats.map(m => `<tr>
           <td class="en" style="font-weight:bold; color:var(--steel);">${escapeHtml(m.code)}</td>
-          <td>${escapeHtml(m.name)}</td>
+          <td>${escapeHtml(m.name)}${m.group ? `<br><small style="color:var(--amber-dark)">🧩 ${escapeHtml(m.group)}</small>` : ''}</td>
           <td>${escapeHtml(tl(m.category||'—'))}</td>
           <td>${escapeHtml(tl(m.unit||'—'))}${matUnit2(m) ? `<br><small class="en" style="color:var(--ink-soft)">1 ${escapeHtml(tl(m.unit||''))} = ${fmtNum(m.factor)} ${escapeHtml(tl(m.unit2))}</small>` : ''}</td>
           <td>${m.minStock??'—'}</td>
@@ -1492,6 +1551,7 @@
         $('#matCode').value = m.code||'';
         $('#matName').value = m.name;
         $('#matCategory').value = m.category||'مادة أولية';
+        populateGroups(m.group || '');
         ensureUnit(m.unit||'قطعة');
         populateUnits(m.unit||'قطعة');
         const hasU2 = !!matUnit2(m);
@@ -1556,6 +1616,7 @@
         code,
         name,
         category: $('#matCategory').value,
+        group: ($('#matGroup').value === NEW_GROUP_VALUE ? $('#matNewGroup').value.trim() : $('#matGroup').value),
         unit: unitVal,
         unit2: unit2Val,
         factor: factorVal,
@@ -1594,6 +1655,7 @@
       $('#matEditId').value = '';
       if(matForm) matForm.reset();
       populateUnits();
+      populateGroups('');
       $('#matSubmitBtn').textContent = tl('حفظ المادة');
       matCancelBtn.style.display = 'none';
     };
@@ -2117,6 +2179,11 @@
   const matsSortSel = $('#matsSort');
   if(matsSortSel) matsSortSel.onchange = () => { matsSort = matsSortSel.value; renderMats(); };
 
+  { const bt = $('#btnToggleGroups');
+    if(bt) bt.onclick = () => { showGroups = !showGroups; try { localStorage.setItem(STORAGE_PREFIX + 'showGroups', showGroups ? '1' : '0'); } catch(e){} renderGroups(); }; }
+  { const gs = $('#matGroup');
+    if(gs) gs.onchange = () => { const ni = $('#matNewGroup'), isNew = gs.value === NEW_GROUP_VALUE; ni.style.display = isNew ? 'block' : 'none'; if(isNew) ni.focus(); }; }
+
   const langSelect = $('#langSelect');
   if(langSelect) langSelect.onchange = () => {
     lang = LANGS.includes(langSelect.value) ? langSelect.value : 'ar';
@@ -2226,6 +2293,6 @@
 })();
 </script>
 
-<div dir="rtl" style="text-align:center;font-size:11px;color:#999;padding:8px;">الإصدار: <span dir="ltr" style="unicode-bidi:isolate;">v2026-11-23-batches2</span></div>
+<div dir="rtl" style="text-align:center;font-size:11px;color:#999;padding:8px;">الإصدار: <span dir="ltr" style="unicode-bidi:isolate;">v2026-12-19-groups2</span></div>
 </body>
 </html> 
