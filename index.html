@@ -16,7 +16,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
 
   <style>
-    #app-root.role-emp [data-del-tx], #app-root.role-emp [data-del-mat], #app-root.role-emp .wh-tab[data-view="settings"], #app-root.role-emp .wh-tab[data-view="audit"], #app-root.role-view .wh-actions, #app-root.role-view .wh-backup-row, #app-root.role-emp #btnImportBackup { display:none !important; }
+    #app-root.role-emp [data-del-tx], #app-root.role-emp [data-del-mat], #app-root.role-emp .wh-tab[data-view="settings"], #app-root.role-emp .wh-tab[data-view="audit"], #app-root.role-view [data-rename-group], #app-root.role-view .wh-actions, #app-root.role-view .wh-backup-row, #app-root.role-emp #btnImportBackup { display:none !important; }
     #app-root .rp-tabs{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
     #app-root .rp-tab{flex:1;min-width:110px;padding:11px;border:1px solid var(--line);background:var(--bg);border-radius:10px;font-family:inherit;font-weight:700;cursor:pointer;color:var(--ink-soft)}
     #app-root .rp-tab.on{background:var(--steel);color:#fff;border-color:var(--steel)}
@@ -714,6 +714,10 @@
    ['المجموع','Total','کۆ'],
    ['وحدات مختلفة','Mixed units','یەکەی جیاواز'],
    ['بدون مجموعة','No group','بێ گروپ'],
+   ['تعديل اسم المجموعة','Rename group','دەستکاریکردنی ناوی گروپ'],
+   ['اسم المجموعة الجديد:','New group name:','ناوی نوێی گروپ:'],
+   ['المجموعة "{0}" موجودة، هل تريد دمج المجموعتين؟','Group "{0}" already exists. Merge the two groups?','گروپی "{0}" هەیە، دەتەوێت هەردوو گروپەکە تێکەڵ بکەیت؟'],
+   ['تم تعديل اسم المجموعة','Group name updated','ناوی گروپ نوێکرایەوە'],
    ['＋ مجموعة جديدة...','＋ New group...','＋ گروپی نوێ...'],
    ['اكتب اسم المجموعة الجديدة...','Type the new group name...','ناوی گروپی نوێ بنووسە...'],
    ['إخفاء المجاميع','Hide group totals','شاردنەوەی کۆی گروپەکان'],
@@ -1136,10 +1140,24 @@
     });
     const keys = Object.keys(G).sort((a,b) => a.localeCompare(b, 'ar'));
     if(!keys.length){ box.innerHTML = ''; return; }
-    box.innerHTML = '<p class="wh-section-title">🧩 ' + tl('مجموع المجموعات') + '</p><div style="overflow-x:auto"><table class="wh-table"><thead><tr><th>' + tl('المجموعة') + '</th><th>' + tl('المواد المشمولة') + '</th><th>' + tl('المجموع') + '</th></tr></thead><tbody>'
+    box.innerHTML = '<p class="wh-section-title">🧩 ' + tl('مجموع المجموعات') + '</p><div style="overflow-x:auto"><table class="wh-table"><thead><tr><th>' + tl('المجموعة') + '</th><th>' + tl('المواد المشمولة') + '</th><th>' + tl('المجموع') + '</th><th>' + tl('إجراء') + '</th></tr></thead><tbody>'
       + keys.map(k => { const o = G[k], u = Array.from(o.units);
-          return `<tr><td><b>${escapeHtml(k)}</b></td><td>${o.items.map(escapeHtml).join(' + ')}</td><td style="font-weight:700">${fmtNum(round4(o.qty))} ${u.length === 1 ? escapeHtml(tl(u[0])) : '⚠️ ' + tl('وحدات مختلفة')}</td></tr>`; }).join('')
+          return `<tr><td><b>${escapeHtml(k)}</b></td><td>${o.items.map(escapeHtml).join(' + ')}</td><td style="font-weight:700">${fmtNum(round4(o.qty))} ${u.length === 1 ? escapeHtml(tl(u[0])) : '⚠️ ' + tl('وحدات مختلفة')}</td><td><button class="wh-icon-btn" type="button" data-rename-group="${escapeHtml(k)}" title="${escapeHtml(tl('تعديل اسم المجموعة'))}" style="color:var(--amber-dark)">✎</button></td></tr>`; }).join('')
       + '</tbody></table></div>';
+    box.querySelectorAll('[data-rename-group]').forEach(btn => {
+      btn.onclick = () => {
+        const oldName = btn.dataset.renameGroup;
+        const input = prompt(tl('اسم المجموعة الجديد:'), oldName);
+        if(input === null) return;
+        const newName = input.trim();
+        if(!newName || newName === oldName) return;
+        if(existingGroups().includes(newName) && !confirm(tl('المجموعة "{0}" موجودة، هل تريد دمج المجموعتين؟', newName))) return;
+        materials.forEach(m => { if((m.group || '').trim() === oldName) m.group = newName; });
+        saveData('materials', materials);
+        renderAll();
+        showToast(tl('تم تعديل اسم المجموعة'));
+      };
+    });
   }
 
   function renderAll(){
@@ -2293,6 +2311,6 @@
 })();
 </script>
 
-<div dir="rtl" style="text-align:center;font-size:11px;color:#999;padding:8px;">الإصدار: <span dir="ltr" style="unicode-bidi:isolate;">v2026-12-19-groups2</span></div>
+<div dir="rtl" style="text-align:center;font-size:11px;color:#999;padding:8px;">الإصدار: <span dir="ltr" style="unicode-bidi:isolate;">v2026-12-19-groups3</span></div>
 </body>
 </html> 
